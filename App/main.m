@@ -65,7 +65,7 @@ static void mainThread(Block b) {
   CADisplayLink *clock;
   NSTimer *longPress;
   UIImpactFeedbackGenerator *light, *firm;
-  BOOL ready, buzz, held, drag, moved, ending, wide;
+  BOOL ready, buzz, held, drag, moved, ending, isLandscapeLayout;
   int count;
   Pt last;
   double began, at, fx, fy, wx, wy, vx, vy, glide;
@@ -178,14 +178,14 @@ static void mainThread(Block b) {
   double x = a.left + 15, y = a.top + 10, w = sz.width - x - a.right - 15,
          h = sz.height - y - a.bottom - 12;
   BOOL landscape = w > h;
-  if (wide != landscape) {
+  if (isLandscapeLayout != landscape) {
     [self clear];
-    wide = landscape;
+    isLandscapeLayout = landscape;
   }
-  double panel = wide ? MIN(216., w * .36) : w, px = x + w - panel;
+  double panel = isLandscapeLayout ? MIN(216., w * .36) : w, px = x + w - panel;
   brand.frame = box(px, y, panel, 34);
   state.frame = box(px, y + 34, panel, 21);
-  double bottom = y + h, step = wide ? MIN(60., (h - 57) / 4.) : 54;
+  double bottom = y + h, step = isLandscapeLayout ? MIN(60., (h - 57) / 4.) : 54;
   double row = bottom - step;
   gain.frame = box(px, row + 2, panel - 55, step - 4);
   value.frame = box(px + panel - 46, row, 46, step);
@@ -198,7 +198,7 @@ static void mainThread(Block b) {
   right.frame = box(px + panel / 2 + 4, row, panel / 2 - 4, step - 7);
   paste.frame = box(px, row, panel, step - 7);
   pad.frame =
-      wide ? box(x, y, w - panel - 14, h) : box(x, y + 66, w, row - y - 78);
+      isLandscapeLayout ? box(x, y, w - panel - 14, h) : box(x, y + 66, w, row - y - 78);
   double pw = pad.bounds.size.width, ph = pad.bounds.size.height,
          cy = MAX(40., ph * .5 - 54);
   for (int i = 0; i < 3; i++) {
