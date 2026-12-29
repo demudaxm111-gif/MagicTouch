@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   ios:
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -28,3 +28,23 @@ jobs:
           name: iPhone-preview
           path: dist/preview.png
           if-no-files-found: ignore
+  publish:
+    needs: ios
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: MagicTouch-iPhone
+      - name: Publish verified simulator build and unsigned iPhone IPA
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "build-$GITHUB_RUN_NUMBER" MagicTouch.ipa \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Magic Touch 1.1 · build $GITHUB_RUN_NUMBER" \
+            --notes "Unsigned iPhone IPA. Sign before installing. The app launch was checked on iOS Simulator. Haptics and local Wi-Fi pairing require a real phone." \
+            --prerelease
