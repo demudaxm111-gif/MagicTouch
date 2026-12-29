@@ -7,7 +7,7 @@ xcodebuild -project MagicTouch.xcodeproj -target MagicTouch -configuration Relea
   ARCHS=arm64 CONFIGURATION_BUILD_DIR="$PWD/build/device" build
 app="$PWD/build/device/MagicTouch.app"
 test -x "$app/MagicTouch"
-xcrun lipo -verify_arch arm64 "$app/MagicTouch"
+xcrun lipo "$app/MagicTouch" -verify_arch arm64
 plutil -lint "$app/Info.plist"
 otool -L "$app/MagicTouch"
 mkdir -p dist/Payload
