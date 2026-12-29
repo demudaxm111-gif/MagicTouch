@@ -57,6 +57,11 @@ static void mainThread(Block b) {
   UIButton *pair, *vibration, *left, *right, *paste;
   UISlider *gain;
   UIView *rings[3];
+  UILabel *zones[2];
+  int startZone;
+#if TARGET_OS_SIMULATOR
+  NSMutableArray<NSString *> *recording;
+#endif
   TouchPad *pad;
   UIView *dot1, *dot2, *camera;
   AVCaptureSession *capture;
@@ -107,6 +112,14 @@ static void mainThread(Block b) {
   pad.clipsToBounds = 1;
   surface(pad, 30, 0x232640);
   [v addSubview:pad];
+  for (int i = 0; i < 2; i++) {
+    UILabel *z = zones[i] = label(pad, 13, .3, 0xcdd3f6);
+    z.text = i ? @"Правый клик" : @"Левый клик";
+    z.textAlignment = NSTextAlignmentCenter;
+    z.backgroundColor = color(0xb4baff, .095);
+    z.userInteractionEnabled = NO;
+    z.hidden = YES;
+  }
   for (int i = 0; i < 3; i++) {
     UIView *ring = [UIView new];
     ring.userInteractionEnabled = 0;
@@ -185,7 +198,8 @@ static void mainThread(Block b) {
   double panel = isLandscapeLayout ? MIN(216., w * .36) : w, px = x + w - panel;
   brand.frame = box(px, y, panel, 34);
   state.frame = box(px, y + 34, panel, 21);
-  double bottom = y + h, step = isLandscapeLayout ? MIN(60., (h - 57) / 4.) : 54;
+  double bottom = y + h,
+         step = isLandscapeLayout ? MIN(60., (h - 57) / 4.) : 54;
   double row = bottom - step;
   gain.frame = box(px, row + 2, panel - 55, step - 4);
   value.frame = box(px + panel - 46, row, 46, step);
@@ -197,16 +211,28 @@ static void mainThread(Block b) {
   left.frame = box(px, row, panel / 2 - 4, step - 7);
   right.frame = box(px + panel / 2 + 4, row, panel / 2 - 4, step - 7);
   paste.frame = box(px, row, panel, step - 7);
-  pad.frame =
-      isLandscapeLayout ? box(x, y, w - panel - 14, h) : box(x, y + 66, w, row - y - 78);
+  pad.frame = isLandscapeLayout ? box(x, y, w - panel - 14, h)
+                                : box(x, y + 66, w, row - y - 78);
   double pw = pad.bounds.size.width, ph = pad.bounds.size.height,
-         cy = MAX(40., ph * .5 - 54);
+         zoneHeight = MIN(80., MAX(48., ph * .18));
+  double split = floor(pw * .5);
+  for (int i = 0; i < 2; i++) {
+    zones[i].frame = box(i ? split + .5 : 0, ph - zoneHeight,
+                         i ? pw - split - .5 : split - .5, zoneHeight);
+    zones[i].hidden = !ready;
+  }
+  if (ready)
+    ph -= zoneHeight;
+  hint.hidden = ready && ph < 125;
+  double cy = MAX(40., ph * .5 - 54);
   for (int i = 0; i < 3; i++) {
     double r = 15 + 11 * i;
     rings[i].frame = box(pw / 2 - r, cy - r, r * 2, r * 2);
-    rings[i].hidden = ph < 190;
+    rings[i].hidden = ph < 210;
   }
-  double base = ph < 190 ? (ph - 108) / 2 : cy + 44;
+  double base = hint.hidden ? (ph - 34) / 2
+                : ph < 210  ? (ph - 108) / 2
+                            : cy + 44;
   headline.frame = box(14, base, pw - 28, 34);
   hint.frame = box(16, base + 34, pw - 32, 76);
   camera.frame = pad.bounds;
@@ -327,6 +353,7 @@ static void mainThread(Block b) {
   [self stopCamera];
   [self clear];
   ready = 0;
+  [self.view setNeedsLayout];
   [socket cancel];
   socket = nil;
   [UIApplication sharedApplication].idleTimerDisabled = 0;
@@ -377,6 +404,7 @@ static void mainThread(Block b) {
         [self pulse:0];
       } else if ([msg isEqualToString:@"ready"]) {
         self->ready = 1;
+        [self.view setNeedsLayout];
         self->state.text = @"●  Подключено по Wi-Fi";
         self->headline.text = @"Трекпад";
         self->hint.text = @"Один палец — курсор. Два — прокрутка или правый "
@@ -424,6 +452,12 @@ static void mainThread(Block b) {
   buttonTitle(pair, @"Отмена");
 }
 - (void)send:(NSString *)cmd {
+#if TARGET_OS_SIMULATOR
+  if (recording) {
+    [recording addObject:cmd];
+    return;
+  }
+#endif
   if (ready)
     [self write:fmt(@"[\"%@\"]", cmd)];
 }
@@ -455,7 +489,23 @@ static void mainThread(Block b) {
     [self pulse:1];
   }
 }
+- (int)zoneAt:(CGPoint)p {
+  if (!ready || p.y < CGRectGetMinY(zones[0].frame) ||
+      !CGRectContainsPoint(pad.bounds, p))
+    return 0;
+  return p.x < floor(pad.bounds.size.width * .5) ? 1 : 2;
+}
+- (void)highlightZone:(int)zone {
+  for (int i = 0; i < 2; i++) {
+    BOOL active = zone == i + 1;
+    zones[i].backgroundColor =
+        active ? color(0x9a91ff, .48) : color(0xb4baff, .095);
+    zones[i].textColor = color(active ? 0xffffff : 0xcdd3f6, 1);
+  }
+}
 - (void)clear {
+  startZone = 0;
+  [self highlightZone:0];
   [longPress invalidate];
   longPress = nil;
   glide = fx = fy = vx = vy = wx = wy = 0;
@@ -519,7 +569,11 @@ static void mainThread(Block b) {
   }
   dot1.hidden = n < 1;
   dot2.hidden = n < 2;
+  [self contacts:n center:pos phase:phase time:now];
+}
+- (void)contacts:(int)n center:(Pt)pos phase:(int)phase time:(double)now {
   if (phase == 2) {
+    [self highlightZone:0];
     [longPress invalidate];
     if (!count)
       return;
@@ -531,7 +585,7 @@ static void mainThread(Block b) {
     if (drag)
       [self lift];
     else if (!held && !moved && now - began < .3) {
-      if (count == 2)
+      if (count == 2 || startZone == 2)
         [self secondary];
       else {
         [self send:@"click"];
@@ -555,6 +609,8 @@ static void mainThread(Block b) {
       [self lift];
     glide = vx = vy = wx = wy = 0;
     count = n;
+    startZone = n == 1 && !held ? [self zoneAt:pos] : 0;
+    [self highlightZone:startZone];
     last = pos;
     at = began = now;
     moved = ending = 0;
@@ -562,7 +618,7 @@ static void mainThread(Block b) {
       [light prepare];
       [firm prepare];
     }
-    if (n == 1 && !held)
+    if (n == 1 && !held && startZone != 2)
       longPress = [NSTimer
           scheduledTimerWithTimeInterval:.41
                                  repeats:0
@@ -580,8 +636,10 @@ static void mainThread(Block b) {
     return;
   double x = pos.x - last.x, y = pos.y - last.y, d = hypot(x, y),
          dt = MAX(4., (now - at) * 1000);
-  if (!moved && d < (drag || held ? 1 : 3))
+  if (!moved && d < (drag || held ? 1 : startZone ? 6 : 3))
     return;
+  if (!moved)
+    [self highlightZone:0];
   moved = 1;
   [longPress invalidate];
   last = pos;
@@ -601,6 +659,40 @@ static void mainThread(Block b) {
   }
   clock.paused = 0;
 }
+#if TARGET_OS_SIMULATOR
+- (BOOL)testClickZones {
+  if (ready || socket)
+    return NO;
+  ready = YES;
+  recording = [NSMutableArray array];
+  [self.view setNeedsLayout];
+  [self.view layoutIfNeeded];
+  CGRect bounds = pad.bounds;
+  CGPoint l = CGPointMake(bounds.size.width * .25, bounds.size.height - 24);
+  CGPoint r = CGPointMake(bounds.size.width * .75, bounds.size.height - 24);
+  CGPoint top = CGPointMake(bounds.size.width * .75, 10);
+  BOOL ok =
+      [self zoneAt:l] == 1 && [self zoneAt:r] == 2 && [self zoneAt:top] == 0;
+  BOOL oldBuzz = buzz;
+  buzz = NO;
+  for (int i = 0; i < 4; i++) {
+    [self contacts:1 center:i == 0 ? l : i == 1 ? r : top phase:0 time:1];
+    if (i == 3)
+      [self contacts:1 center:r phase:1 time:1.1];
+    [self contacts:0 center:CGPointZero phase:2 time:1.16];
+  }
+  [self contacts:2 center:CGPointMake(l.x + r.x, l.y + r.y) phase:0 time:2];
+  [self contacts:0 center:CGPointZero phase:2 time:2.12];
+  ok = ok &&
+       [recording isEqualToArray:@[ @"click", @"right", @"click", @"right" ]];
+  [self clear];
+  ready = NO;
+  buzz = oldBuzz;
+  recording = nil;
+  [self.view setNeedsLayout];
+  return ok;
+}
+#endif
 @end
 @interface MTScene : UIResponder <UIWindowSceneDelegate>
 @property(strong, nonatomic) UIWindow *window;
@@ -618,7 +710,8 @@ static void mainThread(Block b) {
   dispatch_after(
       dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(),
       ^{
-        if (self.root.view.window && self.root.view.bounds.size.width > 0) {
+        if (self.root.view.window && self.root.view.bounds.size.width > 0 &&
+            [self.root testClickZones]) {
           [@"ready"
               writeToFile:[NSHomeDirectory() stringByAppendingPathComponent:
                                                  @"Documents/ui-ready"]
